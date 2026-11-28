@@ -4,7 +4,8 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-image=${CI_IMAGE:-registry.fedoraproject.org/fedora:44}
+fedora=${FEDORA_VERSION:-45}
+image=${CI_IMAGE:-registry.fedoraproject.org/fedora:${fedora}}
 
 if [[ -n ${CONTAINER_ENGINE:-} ]]; then
   engine=$CONTAINER_ENGINE
@@ -29,4 +30,4 @@ exec "$engine" run --rm \
   --env "JOBS=${JOBS:-2}" \
   --env "KERNEL_FLAVOR=${KERNEL_FLAVOR:-mainline}" \
   "$image" \
-  bash scripts/ci-build-inside.sh
+  bash "${CI_SCRIPT:-scripts/ci-build-inside.sh}"

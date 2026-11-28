@@ -3,3 +3,5 @@ artifacts/
 *.src.rpm
 *.tar.zst
 *.tar.gz
+*.log
+GEMINI.md

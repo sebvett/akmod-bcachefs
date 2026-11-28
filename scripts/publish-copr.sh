@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Submit the built SRPMs (the akmod and, when built, upstream bcachefs-tools)
 # to COPR. Fails when COPR_CONFIG is unset: publishing only runs on main, and a
-# silent skip there leaves the test COPR to expire.
+# silent skip there leaves the COPR stale.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -30,9 +30,9 @@ printf '%s\n' "$COPR_CONFIG" > "${HOME}/.config/copr"
 
 if ! command -v copr-cli >/dev/null 2>&1 && ! command -v copr >/dev/null 2>&1; then
   if command -v dnf >/dev/null 2>&1; then
-    dnf install -y copr-cli
+    dnf install -y --setopt=install_weak_deps=False copr-cli
   else
-    sudo dnf install -y copr-cli
+    sudo dnf install -y --setopt=install_weak_deps=False copr-cli
   fi
 fi
 if command -v copr-cli >/dev/null 2>&1; then
@@ -45,8 +45,14 @@ user=$(awk -F= '/^[[:space:]]*username[[:space:]]*=/{gsub(/[[:space:]]/, "", $2)
 project=${COPR_PROJECT:-akmod-bcachefs}
 full="${user}/${project}"
 
-# A test project deletes itself this many days after it was last refreshed.
-# Empty keeps the project permanently.
+# Space-separated list of chroots to enable on the COPR project.
+read -r -a chroots <<< "${COPR_CHROOTS:-fedora-44-x86_64 fedora-45-x86_64}"
+chroot_args=()
+for c in "${chroots[@]}"; do
+  chroot_args+=(--chroot "$c")
+done
+
+# Optional auto-expiry for temporary test projects. Empty keeps the project permanent.
 days=${COPR_DELETE_AFTER_DAYS:-}
 expiry=()
 if [[ -n $days ]]; then
@@ -54,20 +60,18 @@ if [[ -n $days ]]; then
 fi
 
 if ! "${copr[@]}" get "$full" >/dev/null 2>&1; then
-  echo "Creating COPR project ${full}"
+  echo "Creating COPR project ${full} (${chroots[*]})"
   "${copr[@]}" create "$project" \
-    --chroot fedora-44-x86_64 \
+    "${chroot_args[@]}" \
     "${expiry[@]}" \
     --unlisted-on-hp on \
-    --description "akmod-bcachefs rebuilt from the bcachefs-tools DKMS sources" \
+    --description "akmod-bcachefs and matching bcachefs-tools rebuilt from upstream sources" \
     --instructions "Enable this repo, then: rpm-ostree install akmod-bcachefs bcachefs-kmod-common"
+else
+  echo "Ensuring COPR project ${full} has chroots: ${chroots[*]}"
+  "${copr[@]}" modify "$project" "${chroot_args[@]}" "${expiry[@]}"
 fi
 
 # Wait for the build so a COPR failure fails this job instead of passing silently.
 echo "Submitting ${srpms[*]} to ${full}"
 "${copr[@]}" build "$full" "${srpms[@]}"
-
-if [[ -n $days ]]; then
-  echo "Restarting the ${days}-day expiry of ${full}"
-  "${copr[@]}" modify "$project" "${expiry[@]}"
-fi

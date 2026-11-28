@@ -19,7 +19,7 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Resolve upstream version
         id: ver
@@ -61,8 +61,10 @@ jobs:
         if: steps.ver.outputs.latest != steps.ver.outputs.current
         run: |
           set -euo pipefail
-          for flavor in mainline longterm; do
-            KERNEL_FLAVOR=$flavor bash scripts/ci-build.sh
+          for fedora in 44 45; do
+            for flavor in mainline longterm; do
+              FEDORA_VERSION=$fedora KERNEL_FLAVOR=$flavor bash scripts/ci-build.sh
+            done
           done
 
       - name: Commit the bump

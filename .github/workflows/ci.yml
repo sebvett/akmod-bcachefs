@@ -15,23 +15,61 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        fedora: [44, 45]
         # longterm is the newest Fedora longterm kernel, which uCore's lts
         # stream ships.
         kernel: [mainline, longterm]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Compile against the Fedora 44 ${{ matrix.kernel }} kernel
+      - name: Compile against Fedora ${{ matrix.fedora }} ${{ matrix.kernel }} kernel
         env:
+          FEDORA_VERSION: ${{ matrix.fedora }}
           KERNEL_FLAVOR: ${{ matrix.kernel }}
-        run: bash scripts/ci-build.sh
+        run: |
+          set -o pipefail
+          bash scripts/ci-build.sh 2>&1 | tee build.log
+
+      - name: Report build failure
+        if: failure()
+        run: |
+          tail -c 3500 build.log | python3 -c 'import sys; s=sys.stdin.read().replace("%","%25").replace("\r","%0D").replace("\n","%0A"); print("::error title=compile f${{ matrix.fedora }} ${{ matrix.kernel }} log tail::"+s)'
 
       - name: Upload RPMs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: bcachefs-rpms-${{ matrix.kernel }}
+          name: bcachefs-rpms-f${{ matrix.fedora }}-${{ matrix.kernel }}
           if-no-files-found: error
           path: artifacts/rpms/*.rpm
+
+  # Advisory: tests building the module with Rust enabled via upstream's
+  # vendored kernel Rust stack. Never gates publish while validating Rust.
+  rust-canary:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: [44, 45]
+        kernel: [mainline, longterm]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Try a Rust build against Fedora ${{ matrix.fedora }} ${{ matrix.kernel }} kernel
+        env:
+          FEDORA_VERSION: ${{ matrix.fedora }}
+          KERNEL_FLAVOR: ${{ matrix.kernel }}
+          CI_SCRIPT: scripts/rust-canary-inside.sh
+        run: |
+          set -o pipefail
+          bash scripts/ci-build.sh 2>&1 | tee rust-canary.log
+
+      - name: Report rust-canary result
+        if: always()
+        run: |
+          level=$( [[ "${{ job.status }}" == "success" ]] && echo notice || echo warning )
+          tail -c 3500 rust-canary.log | python3 -c "import sys; s=sys.stdin.read().replace('%','%25').replace('\r','%0D').replace('\n','%0A'); print('::${level} title=rust-canary f${{ matrix.fedora }} ${{ matrix.kernel }}::'+s)"
 
   publish:
     needs: compile
@@ -39,25 +77,33 @@ jobs:
     # GITHUB_TOKEN, which does not start this workflow on push.
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    container: registry.fedoraproject.org/fedora:44
+    container: registry.fedoraproject.org/fedora:45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download RPMs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
-          name: bcachefs-rpms-mainline
+          name: bcachefs-rpms-f45-mainline
           path: artifacts/rpms
 
       # Upstream's own spec at the same version, so the tools match the module.
       - name: Build the bcachefs-tools SRPM
-        run: bash scripts/tools-srpm.sh
+        run: |
+          set -o pipefail
+          bash scripts/tools-srpm.sh 2>&1 | tee publish.log
 
       - name: Publish SRPMs to COPR
         env:
           COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
-          # A test project that expires 14 days after the last publish, until
-          # this packaging is merged upstream. Repository variables override.
           COPR_PROJECT: ${{ vars.COPR_PROJECT || 'akmod-bcachefs-test' }}
-          COPR_DELETE_AFTER_DAYS: ${{ vars.COPR_DELETE_AFTER_DAYS || '14' }}
-        run: bash scripts/publish-copr.sh
+          COPR_CHROOTS: ${{ vars.COPR_CHROOTS || 'fedora-44-x86_64 fedora-45-x86_64' }}
+          COPR_DELETE_AFTER_DAYS: ${{ vars.COPR_DELETE_AFTER_DAYS || '' }}
+        run: |
+          set -o pipefail
+          bash scripts/publish-copr.sh 2>&1 | tee -a publish.log
+
+      - name: Report publish failure
+        if: failure()
+        run: |
+          tail -c 3500 publish.log | python3 -c 'import sys; s=sys.stdin.read().replace("%","%25").replace("\r","%0D").replace("\n","%0A"); print("::error title=publish log tail::"+s)'
