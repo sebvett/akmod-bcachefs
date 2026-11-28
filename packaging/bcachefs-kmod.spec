@@ -6,7 +6,7 @@
 
 Name:           bcachefs-kmod
 Version:        1.39.7
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Bcachefs filesystem kernel module
 License:        GPL-2.0-only
 URL:            https://github.com/koverstreet/bcachefs-tools
@@ -61,6 +61,13 @@ chmod 0755 fs/scripts/fetch-module.sh
 make install_dkms VERSION=v%{version} DKMSDIR="$PWD/module" BCACHEFS_RUST=0
 for kernel_version in %{?kernel_versions}; do
     cp -a module "_kmod_build_${kernel_version%%___*}"
+    # Linux 6.18.64+ backported inode_state_read*() from 6.19; disable the
+    # < 6.19 compat definitions whenever the target kernel already defines them.
+    if [ -f "_kmod_build_${kernel_version%%___*}/src/fs/bcachefs/vfs/fs.h" ] && \
+       grep -q 'inode_state_read(' "${kernel_version##*___}/include/linux/fs.h" 2>/dev/null; then
+        sed -i 's/#if LINUX_VERSION_CODE < KERNEL_VERSION(6,19,0)/#if 0/' \
+            "_kmod_build_${kernel_version%%___*}/src/fs/bcachefs/vfs/fs.h"
+    fi
 done
 
 %build
@@ -77,5 +84,8 @@ done
 %{?akmod_install}
 
 %changelog
+* Sat Nov 28 2026 Sebastian Vetterlein <sebvetterlein@outlook.com> - 1.39.7-2
+- Skip < 6.19 inode_state_read() compat shims when backported by 6.18.64+ kernels
+
 * Sun Oct 18 2026 Sebastian Vetterlein <sebvetterlein@outlook.com> - 1.39.7-1
 - Package the out-of-tree DKMS module as an akmod for Fedora Atomic desktops

@@ -54,6 +54,11 @@ cd "$work/bcachefs-tools-${ver}"
 printf '#!/bin/sh\nexit 1\n' > fs/scripts/fetch-module.sh
 chmod 0755 fs/scripts/fetch-module.sh
 make install_dkms VERSION="v${ver}" DKMSDIR="$PWD/module"
+if [[ -f module/src/fs/bcachefs/vfs/fs.h ]] && \
+   grep -q 'inode_state_read(' "$kdir/include/linux/fs.h" 2>/dev/null; then
+  sed -i 's/#if LINUX_VERSION_CODE < KERNEL_VERSION(6,19,0)/#if 0/' \
+    module/src/fs/bcachefs/vfs/fs.h
+fi
 make -j"${JOBS:-2}" -C "$kdir" M="$PWD/module" BCACHEFS_RUST=1 BCACHEFS_RUST_VENDOR=1 modules
 
 ko=$(find "$PWD/module" -name 'bcachefs.ko' | head -1)
