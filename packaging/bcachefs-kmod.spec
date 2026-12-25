@@ -5,8 +5,8 @@
 %global min_kver 6.16
 
 Name:           bcachefs-kmod
-Version:        1.39.7
-Release:        2%{?dist}
+Version:        1.40.2
+Release:        1%{?dist}
 Summary:        Bcachefs filesystem kernel module
 License:        GPL-2.0-only
 URL:            https://github.com/koverstreet/bcachefs-tools
@@ -84,6 +84,9 @@ done
 %{?akmod_install}
 
 %changelog
+* Fri Dec 25 2026 github-actions <github-actions@github.com> - 1.40.2-1
+- Update to bcachefs-tools 1.40.2
+
 * Sat Nov 28 2026 Sebastian Vetterlein <sebvetterlein@outlook.com> - 1.39.7-2
 - Skip < 6.19 inode_state_read() compat shims when backported by 6.18.64+ kernels
 
