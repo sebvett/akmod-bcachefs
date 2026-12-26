@@ -7,26 +7,15 @@ builds the same module with akmods instead.
 
 The module source is the DKMS tree in
 [koverstreet/bcachefs-tools](https://github.com/koverstreet/bcachefs-tools).
-The spec follows that repository's release tags and currently builds the
-upstream C-only module (`BCACHEFS_RUST=0`) for `v1.39.7`, with a header
-guard for Linux `6.18.64+` kernels that backported `inode_state_read*()`.
-It does not fetch a precompiled module.
+The spec follows that repository's release tags and does not fetch a
+precompiled module.
 
-## Rust transition status
-
-Upstream `koverstreet/bcachefs-tools` `master` has removed the C-only
-filesystem sources and requires Rust for releases after `v1.39.7`. It ships
-a vendored kernel Rust stack (`fs/Makefile.rust.vendor`), so Fedora
-`kernel-devel` does **not** need `CONFIG_RUST=y` or prebuilt `.rlib`/`.rmeta`
-files — only `rust`, `rust-src`, `bindgen-cli`, and `clang-libs` at build time.
-
-- On `v1.39.7`, the vendored Rust build already passes on Fedora 44 and 45
-  `kernel-longterm-6.18` (`rust-canary`), but fails on mainline Linux `7.3`
-  because `v1.39.7`'s vendored 7.1 `kernel-rust` still references `task_euid()`
-  (fixed on upstream `master`).
-- Because this package supports both Fedora mainline and longterm kernels,
-  `v1.39.7` stays on `BCACHEFS_RUST=0` while `rust-canary` tracks readiness
-  across Fedora 44 and 45 until the next upstream release (`> v1.39.7`).
+bcachefs is written in Rust since `v1.40`. The build needs `cargo`, `rust`
+(1.89 or newer), `rust-src` and `clang-devel`, which `akmod-bcachefs`
+requires. The kernel does not need `CONFIG_RUST=y`: upstream ships its own
+copy of the kernel's Rust support for kernels whose own it can't use. The
+crates come from the vendored release tarball, so nothing is downloaded
+during a build.
 
 ## What GitHub does
 
@@ -39,9 +28,10 @@ Two workflows:
   COPR (`longterm`, the kernel uCore's `lts` stream ships). Each build
   fails unless `modinfo` reports the expected version, vermagic, and
   `fs-bcachefs` alias.
-  - An advisory **rust-canary** job runs on non-PR builds against the same
-    matrix to verify upstream's vendored Rust stack.
-  - A green `compile` matrix on `main` (push, daily, or manual) builds
+  - The `tools` job builds upstream's `bcachefs-tools` at the same version
+    on Fedora 44 and 45.
+  - Branches named `port/**` are tested too, but never published.
+  - A green `compile` and `tools` matrix on `main` (push, daily, or manual) builds
     upstream's own `bcachefs-tools.spec` and vendored tarball at the same
     version (`scripts/tools-srpm.sh`) and submits both SRPMs to COPR,
     waiting for the COPR build so failures are visible.

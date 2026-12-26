@@ -51,7 +51,7 @@ jobs:
       - name: Confirm the release tarball
         if: steps.ver.outputs.latest != steps.ver.outputs.current
         run: |
-          curl -fsI "https://evilpiepirate.org/bcachefs-tools/bcachefs-tools-${{ steps.ver.outputs.latest }}.tar.zst"
+          curl -fsI "https://evilpiepirate.org/bcachefs-tools/bcachefs-tools-vendored-${{ steps.ver.outputs.latest }}.tar.zst"
 
       - name: Bump the spec
         if: steps.ver.outputs.latest != steps.ver.outputs.current

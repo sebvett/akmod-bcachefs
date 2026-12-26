@@ -22,26 +22,13 @@ fi
 
 spec=$(curl -fsSL --retry 3 \
   "https://raw.githubusercontent.com/koverstreet/bcachefs-tools/v${ver}/bcachefs-tools.spec")
-# Three fixes to upstream's spec:
-# - "Version: 0%{?_version}" yields 01.39.7 once _version is set.
-# - The Rust build runs bindgen, which the spec does not BuildRequire.
-# - Userspace v1.39.7 uses its own include/linux/bvec.h (bi_bvec_done), but
-#   host kernel-headers >= 7.3 trips "#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 3, 0)"
-#   and tries to access bi_offset. Guard that branch with !defined(__KERNEL__).
-if ! grep -q '^Version:[[:space:]]*0%{?_version}$' <<< "$spec" ||
-   ! grep -q '^BuildRequires:[[:space:]]*clang-devel$' <<< "$spec" ||
-   ! grep -q '^%autosetup$' <<< "$spec"; then
+if ! grep -q '^Version:[[:space:]]*%{?_version}%{!?_version:0}$' <<< "$spec"; then
   echo "Upstream spec changed shape; review this script" >&2
   exit 1
 fi
 {
-  printf '%%global _version %s\n' "$ver"
-  if grep -q 'bindgen' <<< "$spec"; then
-    printf '%s\n' "$spec"
-  else
-    sed 's/^BuildRequires:[[:space:]]*clang-devel$/&\nBuildRequires:  bindgen-cli/' <<< "$spec"
-  fi | sed 's/^Version:[[:space:]]*0%{?_version}$/Version:        %{_version}/' \
-     | sed 's/^%autosetup$/&\n(grep -rl '\''bi_offset'\'' fs\/ 2>\/dev\/null || true) | xargs -r sed -i '\''s\/^#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 3, 0)$\/#if !defined(__KERNEL__) || LINUX_VERSION_CODE < KERNEL_VERSION(7, 3, 0)\/'\''/'
+  printf '%%global _version %s\n%%global _release 1\n' "$ver"
+  printf '%s\n' "$spec"
 } > "$top/SPECS/bcachefs-tools.spec"
 
 tarball="bcachefs-tools-vendored-${ver}.tar.zst"

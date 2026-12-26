@@ -3,7 +3,8 @@ name: Test akmod
 on:
   pull_request:
   push:
-    branches: [main]
+    # port/ branches are tested but never published.
+    branches: [main, "port/**"]
   schedule:
     # Catch new kernels that break the build between bcachefs-tools releases.
     - cron: "47 7 * * *"
@@ -42,37 +43,35 @@ jobs:
           if-no-files-found: error
           path: artifacts/rpms/*.rpm
 
-  # Advisory: tests building the module with Rust enabled via upstream's
-  # vendored kernel Rust stack. Never gates publish while validating Rust.
-  rust-canary:
-    if: github.event_name != 'pull_request'
+  # publish submits the tools beside the akmod, and the two must match, so
+  # check that they build too.
+  tools:
     runs-on: ubuntu-latest
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         fedora: [44, 45]
-        kernel: [mainline, longterm]
+    container: registry.fedoraproject.org/fedora:${{ matrix.fedora }}
     steps:
       - uses: actions/checkout@v7
 
-      - name: Try a Rust build against Fedora ${{ matrix.fedora }} ${{ matrix.kernel }} kernel
-        env:
-          FEDORA_VERSION: ${{ matrix.fedora }}
-          KERNEL_FLAVOR: ${{ matrix.kernel }}
-          CI_SCRIPT: scripts/rust-canary-inside.sh
+      - name: Build bcachefs-tools
         run: |
           set -o pipefail
-          bash scripts/ci-build.sh 2>&1 | tee rust-canary.log
+          {
+            bash scripts/tools-srpm.sh &&
+            dnf install -y dnf-plugins-core &&
+            dnf builddep -y artifacts/tools/*.src.rpm &&
+            rpmbuild --rebuild artifacts/tools/*.src.rpm
+          } 2>&1 | tee tools.log
 
-      - name: Report rust-canary result
-        if: always()
+      - name: Report build failure
+        if: failure()
         run: |
-          level=$( [[ "${{ job.status }}" == "success" ]] && echo notice || echo warning )
-          tail -c 3500 rust-canary.log | python3 -c "import sys; s=sys.stdin.read().replace('%','%25').replace('\r','%0D').replace('\n','%0A'); print('::${level} title=rust-canary f${{ matrix.fedora }} ${{ matrix.kernel }}::'+s)"
+          tail -c 3500 tools.log | python3 -c 'import sys; s=sys.stdin.read().replace("%","%25").replace("\r","%0D").replace("\n","%0A"); print("::error title=tools f${{ matrix.fedora }} log tail::"+s)'
 
   publish:
-    needs: compile
+    needs: [compile, tools]
     # Scheduled runs publish too: pushes made by the update workflow use
     # GITHUB_TOKEN, which does not start this workflow on push.
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

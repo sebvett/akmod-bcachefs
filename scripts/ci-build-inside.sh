@@ -37,7 +37,8 @@ esac
 
 dnf install -y --setopt=install_weak_deps=False \
   rpm-build "$devel" gcc make elfutils-libelf-devel openssl-devel \
-  kmodtool kmod zstd curl xz findutils
+  kmodtool kmod zstd curl xz findutils \
+  cargo rust rust-src clang-devel
 
 ver=$(awk '/^Version:/{print $2; exit}' packaging/bcachefs-kmod.spec)
 kver=$(rpm -q "$devel" --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort -V | tail -1)
@@ -47,7 +48,7 @@ top=/work/artifacts/rpmbuild
 rm -rf "$top" /work/artifacts/rpms
 mkdir -p "$top"/{BUILD,BUILDROOT,RPMS,SRPMS,SOURCES,SPECS} /work/artifacts/rpms
 
-tarball="bcachefs-tools-${ver}.tar.zst"
+tarball="bcachefs-tools-vendored-${ver}.tar.zst"
 curl -fL --retry 3 -A 'akmod-bcachefs' -o "$top/SOURCES/${tarball}" \
   "https://evilpiepirate.org/bcachefs-tools/${tarball}"
 cp packaging/bcachefs-kmod.spec "$top/SPECS/"

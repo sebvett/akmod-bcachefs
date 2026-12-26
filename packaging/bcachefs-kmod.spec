@@ -5,15 +5,15 @@
 %global min_kver 6.16
 
 Name:           bcachefs-kmod
-Version:        1.39.7
-Release:        2%{?dist}
+Version:        1.40.2
+Release:        1%{?dist}
 Summary:        Bcachefs filesystem kernel module
 License:        GPL-2.0-only
 URL:            https://github.com/koverstreet/bcachefs-tools
 
-# Release tarball used by the upstream DKMS package. The non-vendored
-# archive is enough: this package builds the C module only.
-Source0:        https://evilpiepirate.org/bcachefs-tools/bcachefs-tools-%{version}.tar.zst
+# The vendored release tarball: bcachefs is written in Rust since 1.40, and
+# this one carries the crates, so neither COPR nor akmods needs the network.
+Source0:        https://evilpiepirate.org/bcachefs-tools/bcachefs-tools-vendored-%{version}.tar.zst
 
 BuildRequires:  gcc
 BuildRequires:  make
@@ -21,9 +21,15 @@ BuildRequires:  zstd
 BuildRequires:  elfutils-libelf-devel
 BuildRequires:  openssl-devel
 BuildRequires:  kmodtool
+# rust-src is for bcachefs's own copy of the kernel's Rust support, used on
+# kernels whose own can't be. clang-devel has the libclang that bindgen loads.
+BuildRequires:  cargo
+BuildRequires:  rust >= 1.89
+BuildRequires:  rust-src
+BuildRequires:  clang-devel
 
 # Packages required when akmods compiles this module on the target system.
-%global AkmodsBuildRequires gcc, make, elfutils-libelf-devel, openssl-devel, zstd
+%global AkmodsBuildRequires gcc, make, elfutils-libelf-devel, openssl-devel, zstd, cargo, rust >= 1.89, rust-src, clang-devel
 %{expand:%(kmodtool --target %{_target_cpu} --repo rpmfusion --kmodname bcachefs %{?buildforkernels:--%{buildforkernels}} %{?kernels:--for-kernels "%{?kernels}"} 2>/dev/null)}
 
 %description
@@ -31,9 +37,8 @@ Out-of-tree bcachefs filesystem module, packaged as an akmod.
 
 bcachefs left the mainline kernel in 6.18. DKMS cannot write
 /var/lib/dkms during an rpm-ostree install, so immutable Fedora
-systems build this module with akmods instead. The module is the
-upstream C build (BCACHEFS_RUST=0); it does not download a prebuilt
-module.
+systems build this module with akmods instead. The module is built from
+the packaged Rust sources; it does not download a prebuilt module.
 
 %package common
 Summary:        Common files for the bcachefs kernel module
@@ -58,22 +63,21 @@ together with akmod-bcachefs. Userspace bcachefs-tools is separate.
 printf '#!/bin/sh\nexit 1\n' > fs/scripts/fetch-module.sh
 chmod 0755 fs/scripts/fetch-module.sh
 
-make install_dkms VERSION=v%{version} DKMSDIR="$PWD/module" BCACHEFS_RUST=0
+# install_dkms runs cargo; keep its home out of the build user's.
+export CARGO_HOME="$PWD/.cargo-home"
+make install_dkms VERSION=v%{version} DKMSDIR="$PWD/module"
 for kernel_version in %{?kernel_versions}; do
     cp -a module "_kmod_build_${kernel_version%%___*}"
-    # Linux 6.18.64+ backported inode_state_read*() from 6.19; disable the
-    # < 6.19 compat definitions whenever the target kernel already defines them.
-    if [ -f "_kmod_build_${kernel_version%%___*}/src/fs/bcachefs/vfs/fs.h" ] && \
-       grep -q 'inode_state_read(' "${kernel_version##*___}/include/linux/fs.h" 2>/dev/null; then
-        sed -i 's/#if LINUX_VERSION_CODE < KERNEL_VERSION(6,19,0)/#if 0/' \
-            "_kmod_build_${kernel_version%%___*}/src/fs/bcachefs/vfs/fs.h"
-    fi
 done
 
 %build
+# The distribution's userspace flags are not for a kernel module.
+unset CFLAGS CXXFLAGS FFLAGS FCFLAGS VALAFLAGS LDFLAGS RUSTFLAGS
 for kernel_version in %{?kernel_versions}; do
-    make %{?_smp_mflags} -C "${kernel_version##*___}" \
-        M="$PWD/_kmod_build_${kernel_version%%___*}" BCACHEFS_RUST=0 modules
+    # Through the module's own Makefile, as DKMS does: it exports build.vars,
+    # which has the module's version.
+    make %{?_smp_mflags} -C "$PWD/_kmod_build_${kernel_version%%___*}" \
+        KDIR="${kernel_version##*___}"
 done
 
 %install
@@ -84,6 +88,11 @@ done
 %{?akmod_install}
 
 %changelog
+* Sat Dec 26 2026 sebvett <sebvett@users.noreply.github.com> - 1.40.2-1
+- Update to bcachefs-tools 1.40.2
+- Build the Rust module; upstream no longer has a C one
+- Drop the inode_state_read() compat fix for the C sources
+
 * Sat Nov 28 2026 Sebastian Vetterlein <sebvetterlein@outlook.com> - 1.39.7-2
 - Skip < 6.19 inode_state_read() compat shims when backported by 6.18.64+ kernels
 
